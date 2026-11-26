@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 from env_loader import ROOT, load_env
-from render_config import brew_binary
+from render_config import SERVICE_PATHS, brew_binary
 
 
 def process_at(pidfile, config, binary):
@@ -50,13 +50,13 @@ def configure_dns_logging(config, background):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("service", choices=("dns", "nginx"))
+    parser.add_argument("service", choices=SERVICE_PATHS)
     parser.add_argument("action", choices=("start", "stop", "reload", "check-stopped"))
     parser.add_argument("--background", action="store_true", help="start as a native daemon; used by setup.sh")
     args = parser.parse_args()
-    dns = args.service == "dns"
-    directory = ROOT / ("mac1_dns_client" if dns else "mac2_edge")
-    name = "dnsmasq" if dns else "nginx"
+    relative, name = SERVICE_PATHS[args.service]
+    dns = name == "dnsmasq"
+    directory = ROOT / relative
     config = directory / "runtime" / f"{name}.conf"
     pidfile = directory / "runtime" / f"{name}.pid"
     pid = process_at(pidfile, config, name)
@@ -76,10 +76,12 @@ def main():
             time.sleep(0.1)
         raise ValueError(f"Graceful stop sent to {pid}; still draining. Check its terminal and try stop again.")
     if args.action == "reload" and not pid:
-        raise ValueError("Project nginx is not running. Use start_nginx.sh.")
+        raise ValueError(f"Project {name} is not running.")
     binary = brew_binary(name, name)
     if not config.is_file():
         raise ValueError(f"Missing {config}; run the role's configure.py first")
+    if dns and args.action == "reload":
+        raise ValueError("Restart dnsmasq to apply changes to its configuration file.")
     env = load_env()
     if dns:
         if args.action == "start":
@@ -98,7 +100,7 @@ def main():
     subprocess.run(prefix + check, check=True)
     if args.action == "reload":
         signal_process(pid, signal.SIGHUP)
-        print("nginx configuration validated; reload sent. Check runtime/error.log.")
+        print(f"{name} configuration validated; reload sent. Check {directory / 'runtime'} logs.")
         return 0
     if args.background:
         subprocess.run(prefix + command, check=True)

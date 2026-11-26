@@ -164,7 +164,7 @@ def ipv6_override_on_service(service):
     return bool(first and ":" in first[1] and re.search(r"if_index\s*:\s*\d+\s+\(" + re.escape(device) + r"\)", block))
 
 
-def verify_active_dns(state, env):
+def verify_active_dns(state, env, backup=False):
     if wait_for_resolver(env):
         print("PASS: active default DNS resolves both project names through Yash.")
         return
@@ -181,7 +181,7 @@ def verify_active_dns(state, env):
     save_backup(state)
     try:
         set_ipv6(service, "-setv6LinkLocal", "Link-local only")
-        change(service, [env["DNS_IP"]])
+        change(service, [env["DNS_IP"], env["MAC3_IP"]] if backup else [env["DNS_IP"]])
         if not wait_for_resolver(env):
             raise ValueError("Default DNS still differs after the IPv6 workaround; inspect scutil --dns")
     except (ValueError, OSError, subprocess.SubprocessError, KeyboardInterrupt):
@@ -206,7 +206,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("set", "restore", "wrong-server", "repair-project"))
     parser.add_argument("--service", help="explicit macOS network service name")
+    parser.add_argument("--backup", action="store_true", help="also configure Parul as the backup resolver")
     args = parser.parse_args()
+    if args.backup and args.action not in ("set", "repair-project"):
+        parser.error("--backup requires set or repair-project")
     if platform.system() != "Darwin":
         raise ValueError("Client DNS changes require macOS")
     if os.geteuid() == 0:
@@ -251,12 +254,16 @@ def main():
     _, raw = read_dns(service)
     print(f"Current DNS on {service}:\n{raw}")
     destination = env["MAC3_IP"] if args.action == "wrong-server" else env["DNS_IP"]
-    print(f"Changing ONLY service {service!r} DNS to: {destination}")
-    change(service, [destination])
-    print(f"Saved DNS setting for {service!r}: {destination}. Active resolver still needs the DNS test.")
+    entries = [destination, env["MAC3_IP"]] if args.backup else [destination]
+    print(f"Changing ONLY service {service!r} DNS to: {', '.join(entries)}")
+    change(service, entries)
+    print(f"Saved DNS settings for {service!r}: {', '.join(entries)}.")
     print("Restore: bash shared/restore_client_dns.sh")
     if args.action in ("set", "repair-project"):
-        verify_active_dns(state, env)
+        if args.backup:
+            verify_active_dns(state, env, backup=True)
+        else:
+            verify_active_dns(state, env)
 
 
 if __name__ == "__main__":

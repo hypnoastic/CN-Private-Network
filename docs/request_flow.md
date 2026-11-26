@@ -35,3 +35,10 @@ TLS terminates at Mac 2. The backend hop is ordinary HTTP for this Phase 1 topol
 For `/cache-demo`, a fresh cached representation may be reused for 60 seconds. If the client sends `If-None-Match: "cn-project-v1"`, either backend can return 304 without the representation body. This is HTTP cache validation, independent of DNS lookup.
 
 Ordinary website DNS queries are forwarded by Mac 1 to the configured `UPSTREAM_DNS`. The entire `.test` namespace remains local, including nonexistent private names. This keeps internet name resolution available during the lab without changing the application request flow.
+
+## Phase 2 request paths
+
+- With primary DNS unavailable, the client resolves the same application address through Parul. TCP, TLS verification, nginx routing and the backend response follow the same path as before.
+- When Backend A is stopped, nginx can retry the upstream request on Backend B. The client continues its HTTPS connection to nginx.
+- During the DNS cutover, a warm client can keep opening TCP connections to Ritesh using its cached address. A fresh lookup returns Dhruv's address. The client then establishes a separate TLS connection with Dhruv and validates the same application hostname before nginx proxies to Backend A or B.
+- During the isolation demonstration, TCP connections from Ritesh can reach the backend listeners. A direct client TCP attempt to either backend is blocked, while the same client can use the HTTPS application through Ritesh.

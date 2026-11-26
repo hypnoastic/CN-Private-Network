@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CN Private Network</title>
+  <style>
+    :root {
+      color-scheme: light;
+      background: #eef1ef;
+      color: #172822;
+      font: 16px/1.55 system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    a { color: #135845; text-underline-offset: .23em; }
+    a:hover { color: #172822; }
+    a:focus-visible, button:focus-visible { outline: 3px solid #ad4b26; outline-offset: 4px; }
+    .frame { width: min(100% - 2rem, 74rem); margin-inline: auto; }
+    nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding-block: 1.15rem;
+      border-bottom: 1px solid #bacbc1;
+    }
+    nav a { font-weight: 650; font-size: .92rem; }
+    .nav-links { display: flex; gap: 1.25rem; }
+    .intro {
+      padding-block: clamp(2rem, 6vw, 5rem) 2rem;
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+      gap: 2.5rem;
+      align-items: end;
+    }
+    h1, h2, p, dl { margin: 0; }
+    h1 {
+      font-family: Georgia, serif;
+      font-size: clamp(2.9rem, 7vw, 6.4rem);
+      font-weight: 500;
+      line-height: .98;
+      letter-spacing: -.065em;
+    }
+    h2 {
+      font-family: Georgia, serif;
+      font-size: clamp(1.6rem, 3vw, 2.6rem);
+      line-height: 1.08;
+      font-weight: 500;
+      letter-spacing: -.03em;
+    }
+    .intro p { max-width: 40ch; align-self: end; color: #365249; }
+    .live {
+      padding: 1rem 1.25rem;
+      background: #1b3e34;
+      color: #fff;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+    }
+    .live a { color: #fff; font-weight: 650; }
+    .live p { font-size: .9rem; }
+    .phases { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-block: 1rem 3rem; }
+    .phase { background: #fff; padding: clamp(1.15rem, 3vw, 2rem); border: 1px solid #c3cfc8; }
+    .phase-label { color: #2b664f; font-weight: 720; font-size: .82rem; margin-bottom: .55rem; }
+    .phase > p:not(.phase-label) { margin-block: .8rem 1.35rem; color: #365249; }
+    .phase dl { border-top: 1px solid #d5e0d9; }
+    .phase dl div { display: grid; grid-template-columns: 8rem 1fr; gap: .65rem; padding-block: .7rem; border-bottom: 1px solid #d5e0d9; }
+    dt { font-weight: 650; }
+    dd { margin: 0; color: #365249; }
+    .phase > a { display: inline-block; margin-top: 1rem; font-weight: 650; }
+    @media (max-width: 47rem) {
+      .intro, .phases { grid-template-columns: 1fr; gap: 1rem; }
+      .live { align-items: start; flex-wrap: wrap; }
+      .phase dl div { grid-template-columns: 1fr; gap: .1rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="frame">
+    <nav aria-label="Project navigation">
+      <a href="/">Team 1</a>
+      <div class="nav-links">
+        <a href="#phase-1">Phase 1</a>
+        <a href="#phase-2">Phase 2</a>
+      </div>
+    </nav>
+  </header>
+  <main class="frame">
+    <div class="intro">
+      <h1>CN Private<br>Network</h1>
+      <p>Four Macs on one private network serve the same website through local DNS, trusted HTTPS and two Python backends.</p>
+    </div>
+    <div class="live">
+      <p>This page was served by <strong>Backend {{BACKEND}}</strong>.</p>
+      <a href="/api/status">Check live API status</a>
+    </div>
+    <div class="phases">
+      <section class="phase" id="phase-1" aria-labelledby="phase-1-title">
+        <p class="phase-label">Phase 1</p>
+        <h2 id="phase-1-title">Build and observe</h2>
+        <p>Follow a request from its DNS lookup through the HTTPS edge to a backend.</p>
+        <dl>
+          <div><dt>DNS</dt><dd>Yash resolves the private domain to Ritesh’s nginx edge.</dd></div>
+          <div><dt>HTTPS</dt><dd>The client verifies the edge’s TLS certificate before sending the request.</dd></div>
+          <div><dt>Load balancing</dt><dd>nginx routes requests to Parul’s Backend A and Dhruv’s Backend B.</dd></div>
+          <div><dt>HTTP cache</dt><dd>A conditional request with the current ETag returns 304.</dd></div>
+        </dl>
+        <a href="/cache-demo">Open the cache demo</a>
+      </section>
+      <section class="phase" id="phase-2" aria-labelledby="phase-2-title">
+        <p class="phase-label">Phase 2</p>
+        <h2 id="phase-2-title">Fail over and recover</h2>
+        <p>Test how the service responds to outages and controlled changes.</p>
+        <dl>
+          <div><dt>Backup DNS</dt><dd>Parul’s resolver answers when Yash pauses primary DNS.</dd></div>
+          <div><dt>Backend access</dt><dd>Firewall rules restrict direct connections to the backend ports.</dd></div>
+          <div><dt>Recovery</dt><dd>Backend B serves traffic while A is stopped. Both serve after A recovers.</dd></div>
+          <div><dt>Edge cutover</dt><dd>DNS moves fresh requests to Dhruv’s standby nginx. Cached answers expire after the TTL.</dd></div>
+        </dl>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

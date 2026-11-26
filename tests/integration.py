@@ -255,6 +255,61 @@ def main():
             result = run([python, "shared/service_control.py", "nginx", "start"], root, ok=False)
             require(result.returncode != 0, "Bad nginx configuration was accepted")
             print("PASS: invalid nginx configuration prevents startup", flush=True)
+
+            # Use the actual Phase 2 renderers and binaries on disposable ports.
+            backup_port = available_port()
+            run([python, "-c", "import sys; sys.path.insert(0,'shared'); from render_config import render; render('dns', phase2=True); render('backup-dns'); render('standby')"], root)
+            backup = root / "mac3_backend_a/runtime/backup-dns/runtime/dnsmasq.conf"
+            require(f"127.0.0.1,{env['MAC3_IP']}" in backup.read_text(), "Backup DNS bound to the wrong Mac")
+            require("local-ttl=60" in dns_config.read_text(), "Primary Phase 2 TTL was not rendered")
+            local_dns()
+            backup.write_text(backup.read_text().replace("port=53\n", f"port={backup_port}\n")
+                              .replace(f"127.0.0.1,{env['MAC3_IP']}", "127.0.0.1"))
+
+            def expect_record(port, name, ip):
+                answer = run(["dig", "@127.0.0.1", "-p", port, "+time=1", "+tries=1", "+noall", "+answer", name, "A"], root)
+                require(answer.stdout.split() == [name + ".", "60", "IN", "A", ip], answer.stdout)
+
+            primary = start([dnsmasq, "--keep-in-foreground", f"--conf-file={dns_config}"], "phase2-primary")
+            secondary = start([dnsmasq, "--keep-in-foreground", f"--conf-file={backup}"], "phase2-backup")
+            wait_port(primary, dns_port)
+            wait_port(secondary, backup_port)
+            for port in (dns_port, backup_port):
+                for name in (env["APP_DOMAIN"], env["API_DOMAIN"]):
+                    expect_record(port, name, env["EDGE_IP"])
+            run([python, "shared/service_control.py", "dns", "stop"], root)
+            primary.wait(timeout=10)
+            expect_record(backup_port, env["APP_DOMAIN"], env["EDGE_IP"])
+            run([python, "shared/service_control.py", "backup-dns", "stop"], root)
+            secondary.wait(timeout=10)
+            backup.write_text(backup.read_text().replace(f"host-record={env['APP_DOMAIN']},{env['EDGE_IP']}",
+                                                        f"host-record={env['APP_DOMAIN']},{env['MAC4_IP']}"))
+            secondary = start([dnsmasq, "--keep-in-foreground", f"--conf-file={backup}"], "phase2-cutover")
+            wait_port(secondary, backup_port)
+            expect_record(backup_port, env["APP_DOMAIN"], env["MAC4_IP"])
+            expect_record(backup_port, env["API_DOMAIN"], env["EDGE_IP"])
+            run([python, "shared/service_control.py", "backup-dns", "stop"], root)
+            secondary.wait(timeout=10)
+            print("PASS: Phase 2 primary and backup serve 60-second records; backup answers after primary stops and advertises standby", flush=True)
+
+            standby = root / "mac4_backend_b_client/runtime/standby"
+            run([python, "shared/certificate.py", "--standby"], root)
+            standby_certificate = standby / "certs/server.crt"
+            require(standby_certificate.read_bytes() != cert.read_bytes(), "Standby reused the primary's key pair")
+            standby_config = standby / "runtime/nginx.conf"
+            standby_config.write_text(standby_config.read_text().replace(env["BACKEND_A_IP"], "127.0.0.1")
+                                      .replace(env["BACKEND_B_IP"], "127.0.0.1"))
+            standby_process = start([python, "shared/service_control.py", "standby", "start"], "standby-nginx")
+            wait_port(standby_process, edge_port)
+            url = f"https://{env['APP_DOMAIN']}:{edge_port}/api/status"
+            request = ["/usr/bin/curl", "--disable", "--noproxy", "*", "--silent", "--show-error",
+                       "--resolve", f"{env['APP_DOMAIN']}:{edge_port}:127.0.0.1", "--cacert", standby_certificate, url]
+            for backend in ("A", "B"):
+                result = run(request, root)
+                require(json.loads(result.stdout)["backend"] == backend, "Unexpected backend behind standby")
+            run([python, "shared/service_control.py", "standby", "stop"], root)
+            standby_process.wait(timeout=10)
+            print("PASS: separate standby nginx and certificate serve the same trusted name through both backends", flush=True)
         except Exception:
             for log in logs:
                 log.flush()

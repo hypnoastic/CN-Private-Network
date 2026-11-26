@@ -1,5 +1,7 @@
 # Guided setup: one command on each Mac
 
+Follow the [full four-Mac walkthrough](four_mac_setup.md) for shared network configuration, the order of Phase 1 and Phase 2 actions, evidence collection, and shutdown.
+
 For an existing installation, follow the [restart guide](restart.md) first.
 
 Copy the full project to each Mac and connect all four to the same private LAN. In the project folder, run:
@@ -9,7 +11,7 @@ bash setup.sh
 ```
 
 1. Select your name: **Yash (1), Ritesh (2), Parul (3), or Dhruv (4)**. Names and numbers both work.
-2. Choose **1 — Full setup / start**.
+2. Choose **1 — Start Phase 1 services on this Mac**.
 3. Setup reuses an existing `network.env`. Fresh GitHub clones do not contain this local file. If it does not exist, enter the team name and four real private IP addresses. The wizard fills the role aliases, domains, and ports. Use identical settings on all Macs; you can copy the resulting `network.env` to the others before running their launcher.
 4. Respond to any administrator-password or macOS developer-tools installation prompts.
 5. Run the launcher on the other Macs while the first ones wait. Parul starts A; Dhruv starts B before waiting for client services; Yash starts DNS; Ritesh starts nginx after both backends are available. The launchers can run concurrently on the four physical machines.
@@ -25,8 +27,9 @@ Successful setup prints PASS. Keep the laptops awake. Services run in the backgr
 | 1 | Install missing role dependencies, create/reuse configuration, start/restart this Mac's service, finish client setup, and verify |
 | 2 | Finish client setup or retry checks after the other Macs become ready; preserves a running backend on Dhruv |
 | 3 | Show service status, recent logs, and Ritesh's certificate fingerprint |
-| 4 | Restore this Mac's original DNS settings, then stop its project service |
+| 4 | Restore this Mac's original DNS settings and project PF changes, then stop its project services |
 | 5 | Create/edit `network.env` through prompts; stop this Mac's service first |
+| 6 | Follow the role-specific steps for both phases and save evidence |
 | 0 | Leave the menu with services still running |
 
 If a dependency is not ready within 90 seconds, the launcher explains what is missing and returns to the menu. Started local services stay running. Complete setup on the other Macs, then use **2**. If Ritesh was waiting for backends and nginx never started, use **1** on Ritesh.
@@ -45,7 +48,7 @@ Use **4** on Ritesh and Dhruv before stopping Yash's DNS. Stop Parul when done. 
 - macOS certificate trust installation and safe client DNS backup/set/restore, including actual resolver checks and a backed-up, reversible IPv6 workaround for the observed hotspot DNS override.
 - LAN inventory collection and the existing functional verification scripts.
 
-Connecting Wi-Fi, copying the repository, entering real IP addresses, entering administrator passwords, and comparing the certificate fingerprint still require you. Wireshark captures and the five deliberate failure demonstrations remain explicit evaluation steps in the README. Setup does not deliberately break a working network.
+Connecting Wi-Fi, copying the repository, entering real IP addresses, entering administrator passwords, and comparing the certificate fingerprint still require you. Option **6** guides the packet capture and the deliberately triggered failures once the team has a working baseline.
 
 The bootstrap connection only reads an untrusted certificate so its fingerprint can be compared with Ritesh; it makes no HTTP application request. All application checks use normal certificate validation and the macOS trust store.
 

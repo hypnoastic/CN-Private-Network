@@ -1,5 +1,5 @@
 #!/bin/bash
-# One entry point for all four macOS machines.
+# Start the four-Mac launcher for setup, both project phases, and cleanup.
 set -euo pipefail
 CN_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ "$(uname -s)" != Darwin ]; then

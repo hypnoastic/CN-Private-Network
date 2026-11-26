@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 from env_loader import ROOT, load_env
-from render_config import brew_binary
+from render_config import SERVICE_PATHS, brew_binary
 
 
 def run(openssl, *args, **kwargs):
@@ -17,11 +17,12 @@ def run(openssl, *args, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--renew", action="store_true", help="replace the certificate; clients must trust the new public certificate")
+    parser.add_argument("--standby", action="store_true", help="generate a separate key pair on the standby edge")
     args = parser.parse_args()
     env = load_env()
     openssl = brew_binary("openssl@3", "openssl")
-    directory = ROOT / "mac2_edge/certs"
-    directory.mkdir(exist_ok=True)
+    directory = ROOT / SERVICE_PATHS["standby" if args.standby else "nginx"][0] / "certs"
+    directory.mkdir(parents=True, exist_ok=True)
     cert, key = directory / "server.crt", directory / "server.key"
     if (cert.exists() or key.exists()) and not args.renew:
         if not cert.exists() or not key.exists():
@@ -44,7 +45,7 @@ distinguished_name = dn
 x509_extensions = server_ext
 [dn]
 CN = {env['APP_DOMAIN']}
-O = CN Phase 1 {env['TEAM_NAME']}
+O = CN Private Network {env['TEAM_NAME']}
 [server_ext]
 basicConstraints = critical,CA:FALSE
 keyUsage = critical,digitalSignature,keyEncipherment
@@ -61,7 +62,7 @@ DNS.2 = {env['API_DOMAIN']}
             os.replace(work / "server.key", key)
             os.replace(work / "server.crt", cert)
     run(openssl, "x509", "-in", cert, "-noout", "-subject", "-dates", "-ext", "subjectAltName", "-fingerprint", "-sha256")
-    print(f"Public certificate: {cert}\nPrivate key stays on Mac 2: {key}")
+    print(f"Public certificate: {cert}\nPrivate key stays on this edge Mac: {key}")
     print("Copy ONLY server.crt to client Macs, then run shared/trust_certificate.sh.")
 
 

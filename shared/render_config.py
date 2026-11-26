@@ -18,18 +18,40 @@ def brew_binary(formula, name):
     raise ValueError(f"Homebrew {name} not found. Run: brew install {formula}")
 
 
-def render(role):
+SERVICE_PATHS = {
+    "dns": ("mac1_dns_client", "dnsmasq"),
+    "nginx": ("mac2_edge", "nginx"),
+    "backup-dns": ("mac3_backend_a/runtime/backup-dns", "dnsmasq"),
+    "standby": ("mac4_backend_b_client/runtime/standby", "nginx"),
+}
+DNS_TTL = 60
+
+
+def write_atomic(destination, contents):
+    temporary = destination.with_suffix(".tmp")
+    temporary.write_text(contents)
+    os.replace(temporary, destination)
+
+
+def render(role, phase2=False):
     values = load_env()
-    directory = ROOT / ("mac1_dns_client" if role == "dns" else "mac2_edge")
+    relative, name = SERVICE_PATHS[role]
+    directory = ROOT / relative
+    dns = name == "dnsmasq"
     runtime = directory / "runtime"
     runtime.mkdir(parents=True, exist_ok=True)
     # Reject characters which have special meanings in native config paths.
     if any(c in str(ROOT) for c in '\n\r"\\$;#'):
         raise ValueError("Move the repository to a path without newline, quote, backslash, dollar, semicolon, or # characters. Spaces are supported.")
-    if role == "dns":
+    if dns:
         filename = "dnsmasq.conf"
         values["PID_FILE"] = str(runtime / "dnsmasq.pid")
         upstream = values["UPSTREAM_DNS"]
+        if phase2 or role == "backup-dns":
+            if upstream == values["MAC3_IP"]:
+                raise ValueError("Set UPSTREAM_DNS to a resolver outside the project DNS pair.")
+        if role == "backup-dns":
+            values["DNS_IP"] = values["MAC3_IP"]
         values["UPSTREAM_DIRECTIVE"] = f"server={upstream}" if upstream else "# Internet DNS forwarding disabled."
         print(f"Internet DNS forwarding: {upstream or 'disabled; set UPSTREAM_DNS in network.env for normal websites'}")
     else:
@@ -48,11 +70,12 @@ def render(role):
         for name in ("error.log", "access.log"):
             (runtime / name).touch(exist_ok=True)
         print(f"HTTP/2 {'enabled' if supports_h2 else 'unavailable in installed nginx; HTTP/1.1 enabled'}")
-    template = (directory / (filename + ".template")).read_text()
+    template_dir = ROOT / ("mac1_dns_client" if dns else "mac2_edge")
+    template = (template_dir / (filename + ".template")).read_text()
     rendered = re.sub(r"@@([A-Z0-9_]+)@@", lambda m: values[m[1]], template)
+    if dns and (phase2 or role == "backup-dns"):
+        rendered += f"local-ttl={DNS_TTL}\n"
     destination = runtime / filename
-    temporary = destination.with_suffix(".tmp")
-    temporary.write_text(rendered)
-    os.replace(temporary, destination)
+    write_atomic(destination, rendered)
     print(f"Generated {destination}")
     return destination

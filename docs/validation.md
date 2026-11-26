@@ -1,4 +1,4 @@
-# Validation and Phase 1 requirement audit
+# Original Phase 1 validation and requirement audit
 
 All 12 assignment pages were read, including the boundary between the two phases. The build is limited to §6 and Phase 1 deliverables. The five failure demonstrations follow §6.3. The additional Mac 2 DNS-client setting satisfies Task B's explicit “two other Macs” wording while preserving all four requested service roles.
 
@@ -53,4 +53,4 @@ Do not present the loopback integration run as four-machine evaluation evidence.
 | §6.3: five required failures | failure_demo.md; reversible DNS injection helper; ordinary nginx failure behavior |
 | §9: Phase 1 source/config/evidence/checkpoint bundle | entire repository; generated config exports; evidence folder; phase1_demo_checklist.md |
 
-No later-phase infrastructure is included.
+This records the original Phase 1 validation. The current [four-Mac guide](four_mac_setup.md) also includes Phase 2 and its live verification steps.

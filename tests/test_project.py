@@ -140,6 +140,20 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(self.request(server, "/cache-demo", headers={"If-None-Match": '"old"'})[0], 200)
         self.assertEqual(bodies[0], bodies[1])
 
+    def test_homepage_shows_both_phases_and_the_serving_backend(self):
+        for backend, server, _ in self.servers:
+            code, headers, body = self.request(server, "/", headers={"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
+            self.assertEqual(code, 200)
+            self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
+            self.assertEqual(headers["Vary"], "Accept")
+            self.assertEqual(headers["X-Backend"], backend)
+            self.assertIn(b'id="phase-1"', body)
+            self.assertIn(b'id="phase-2"', body)
+            self.assertIn(f"<strong>Backend {backend}</strong>".encode(), body)
+            code, headers, body = self.request(server, "/", headers={"Accept": "application/json"})
+            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(body)["backend"], backend)
+
 
 class CurlOutputTests(unittest.TestCase):
     def test_missing_output_file_is_allowed_only_for_304(self):

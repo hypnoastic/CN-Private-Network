@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interactive setup and lifecycle menu for the four-Mac Phase 1 lab."""
+"""Interactive setup and demonstrations for the four-Mac lab."""
 import argparse
 import contextlib
 import fcntl
@@ -18,7 +18,9 @@ import tempfile
 import time
 
 import client_dns
+import backend_firewall
 from env_loader import ROOT, load_env
+from render_config import SERVICE_PATHS
 from service_control import process_at
 
 RUNTIME = ROOT / "shared/runtime"
@@ -122,8 +124,11 @@ def find_brew():
     return shutil.which("brew") or next((str(p) for p in (Path("/opt/homebrew/bin/brew"), Path("/usr/local/bin/brew")) if p.is_file()), None)
 
 
-def dependencies(role):
-    formulas = {1: ["dnsmasq"], 2: ["nginx", "openssl@3"], 3: [], 4: []}[role]
+def dependencies(role, phase2=False):
+    if phase2:
+        formulas = {1: ["dnsmasq"], 2: [], 3: ["dnsmasq"], 4: ["nginx", "openssl@3"]}[role]
+    else:
+        formulas = {1: ["dnsmasq"], 2: ["nginx", "openssl@3"], 3: [], 4: []}[role]
     if not formulas:
         return
     brew = find_brew()
@@ -234,8 +239,8 @@ def show_fingerprint(path):
 
 
 def fetch_certificate(env):
-    # Bootstrap ONLY: read the presented certificate, without making an HTTP
-    # request. It is untrusted until its fingerprint is compared with Ritesh.
+    # Bootstrap: read the certificate for a fingerprint check before sending
+    # application requests through the edge.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -248,7 +253,7 @@ def fetch_certificate(env):
     certificate = run(["/usr/bin/openssl", "x509", "-in", candidate, "-noout", "-text"], capture=True).stdout
     names = set(re.findall(r"DNS:([^,\s]+)", certificate))
     if not {env["APP_DOMAIN"], env["API_DOMAIN"]}.issubset(names):
-        raise ValueError("The certificate returned by Ritesh is missing a required DNS SAN. Check Ritesh's network.env and certificate.")
+        raise ValueError("The edge certificate is missing a required DNS SAN. Check the operator's network.env and certificate.")
     return candidate
 
 
@@ -257,38 +262,44 @@ def system_trusts(path, env):
                    check=False, capture=True, timeout=15).returncode == 0 for key in ("APP_DOMAIN", "API_DOMAIN"))
 
 
-def trust_for_client(role, env):
-    candidate = ROOT / "mac2_edge/certs/server.crt" if role == 2 else fetch_certificate(env)
+def trust_for_client(role, env, standby=False):
+    edge_role = 4 if standby else 2
+    edge_owner = PEOPLE[edge_role]
+    service = "standby" if standby else "nginx"
+    local = ROOT / SERVICE_PATHS[service][0] / "certs/server.crt"
+    candidate = local if role == edge_role else fetch_certificate(env)
     if system_trusts(candidate, env):
         print("Project certificate is already trusted for both domain names.")
     else:
-        if role != 2:
+        if role != edge_role:
             expected = show_fingerprint(candidate)
             print("The certificate was downloaded automatically, but has not been trusted yet.")
-            print("Paste the current fingerprint DISPLAYED ON RITESH; the full OpenSSL Fingerprint= line is accepted (q to finish later).")
-            supplied = prompt("Ritesh SHA-256 fingerprint")
+            print(f"Paste the current fingerprint DISPLAYED ON {edge_owner.upper()}; the full OpenSSL Fingerprint= line is accepted (q to finish later).")
+            supplied = prompt(f"{edge_owner} SHA-256 fingerprint")
             if supplied.lower() == "q":
-                raise ValueError("Certificate trust deferred; rerun verification when Ritesh's fingerprint is available.")
+                raise ValueError(f"Certificate trust deferred; retry when {edge_owner}'s fingerprint is available.")
             if normalize_fingerprint(supplied) != expected:
                 raise ValueError("Fingerprint did not match the certificate actually served by nginx; no trust changes made. "
-                                 "Get a fresh fingerprint from Ritesh's active project folder. If it still differs, "
+                                 f"Get a fresh fingerprint from {edge_owner}'s active project folder. If it still differs, "
                                  "check nginx's running configuration path before retrying. Do not reuse an old chat value.")
         print("Installing this project's certificate into the macOS System trust store; sudo may ask for your password.")
         script("shared/trust_certificate.sh", str(candidate))
         if not system_trusts(candidate, env):
             raise ValueError("Certificate installation finished, but macOS verification still failed. Inspect the trust-script output.")
-    destination = ROOT / "shared/trusted/server.crt"
+    destination = ROOT / "shared/trusted" / ("standby.crt" if standby else "server.crt")
     destination.parent.mkdir(exist_ok=True)
     shutil.copyfile(candidate, destination)
 
 
-def set_dns(role, env):
+def set_dns(role, env, backup=False):
     matches = []
     for service in client_dns.services():
         result = run(["/usr/sbin/ipconfig", "getifaddr", service["device"]], check=False, capture=True)
         if result.stdout.strip() == env[f"MAC{role}_IP"]:
             matches.append(service["name"])
     args = ["--service", matches[0]] if len(matches) == 1 else []
+    if backup:
+        args.append("--backup")
     script("shared/set_client_dns.sh", *args)
 
 
@@ -328,8 +339,13 @@ def setup(role, wait_seconds):
             stop_service(role)
         script("mac2_edge/start_nginx.sh", "--background")
     # Inventory is useful even before all remote components become ready.
-    result = run(["bash", ROOT / "shared/record_inventory.sh", str(role)], check=False)
-    if result.returncode:
+    from walkthrough import lan_interface
+    try:
+        interface = lan_interface(env[f"MAC{role}_IP"])
+        result = run(["bash", ROOT / "shared/record_inventory.sh", str(role), interface], check=False)
+    except ValueError:
+        result = None
+    if result is None or result.returncode:
         print("Inventory capture needs attention; you can rerun shared/record_inventory.sh after checking the LAN interface.")
     finish_client(role, env, wait_seconds)
     print(f"\nPASS: {PEOPLE[role]} setup completed. Services keep running after you exit this menu.")
@@ -339,6 +355,10 @@ def stop_and_restore(role):
     # Restore first; if restore fails, preserve the working DNS service.
     if role in (1, 2, 4):
         script("shared/restore_client_dns.sh")
+    if role in (3, 4):
+        backend_firewall.restore(role, lambda command, **kwargs: run(command, capture=True, **kwargs))
+        service = "backup-dns" if role == 3 else "standby"
+        run([sys.executable, ROOT / "shared/service_control.py", service, "stop"])
     stop_service(role)
     print(f"{PEOPLE[role]} stopped. Other Macs must use their own stop/restore menu.")
 
@@ -352,6 +372,11 @@ def status(role):
         print("Original DNS backup is present; option 4 restores it.")
     if role == 2 and (ROOT / "mac2_edge/certs/server.crt").exists():
         show_fingerprint(ROOT / "mac2_edge/certs/server.crt")
+    if role == 4:
+        certificate = ROOT / SERVICE_PATHS["standby"][0] / "certs/server.crt"
+        if certificate.exists():
+            print("Dhruv’s standby edge certificate:")
+            show_fingerprint(certificate)
 
 
 @contextlib.contextmanager
@@ -381,6 +406,11 @@ def perform(action, role, wait_seconds):
             finish_client(role, env, wait_seconds)
         elif action == "stop":
             stop_and_restore(role)
+        elif action == "walkthrough":
+            from walkthrough import menu
+            env = load_env()
+            check_local_role(role, env)
+            menu(role, env, sys.modules[__name__])
         else:
             if running(role):
                 raise ValueError("Use option 4 to stop/restore this Mac before editing network.env, then option 1 to apply it.")
@@ -390,16 +420,17 @@ def perform(action, role, wait_seconds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--role", type=int, choices=ROLES, help="skip role selection (1, 2, 3, or 4)")
-    parser.add_argument("--action", choices=("setup", "verify", "status", "stop", "configure"), help="perform one action instead of showing the menu")
+    parser.add_argument("--action", choices=("setup", "verify", "status", "stop", "configure", "walkthrough"), help="perform one action instead of showing the menu")
     parser.add_argument("--wait-seconds", type=int, default=90, help="how long to wait for other Macs, per dependency (default: 90)")
     args = parser.parse_args()
     if platform.system() != "Darwin" or os.geteuid() == 0:
         raise ValueError("Run bash setup.sh on macOS as your normal user; it requests sudo when needed.")
     if args.wait_seconds < 0:
         raise ValueError("--wait-seconds cannot be negative")
-    print("CN Private Network - Phase 1 setup")
+    print("CN Private Network - four-Mac setup")
     print(f"Repository: {ROOT}")
-    print("Connect all four Macs to the same LAN. Run this launcher on all four; each starts only its own service.")
+    print("Connect all four Macs to the same LAN and run this launcher on each one.")
+    print(f"Follow the team order in {ROOT / 'docs/four_mac_setup.md'}")
     if args.role is None:
         for role, label in ROLES.items():
             print(f"  {role}. {PEOPLE[role]} - {label}")
@@ -414,9 +445,9 @@ def main():
     if args.action:
         perform(args.action, role, args.wait_seconds)
         return
-    actions = {"1": "setup", "2": "verify", "3": "status", "4": "stop", "5": "configure"}
+    actions = {"1": "setup", "2": "verify", "3": "status", "4": "stop", "5": "configure", "6": "walkthrough"}
     while True:
-        print(f"\n{PEOPLE[role]} - {ROLES[role]}\n1. Full setup / start\n2. Finish client setup / run checks\n3. Status, logs, and certificate fingerprint\n4. Stop this Mac's service and restore its original DNS\n5. Create / edit shared network configuration\n0. Exit menu (services keep running)")
+        print(f"\n{PEOPLE[role]} - {ROLES[role]}\n1. Start Phase 1 services on this Mac\n2. Finish Phase 1 setup / retry checks\n3. Status, logs, and certificate fingerprints\n4. Stop this Mac's services and restore DNS / project firewall\n5. Create / edit shared network configuration\n6. Guided walkthrough for both phases and evidence\n0. Exit menu (services keep running)")
         # After a dependency timeout or check failure, retry client checks rather
         # than unnecessarily stopping and restarting a healthy local service.
         try:

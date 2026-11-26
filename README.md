@@ -1,21 +1,26 @@
-# CN Private Network — Phase 1: Build & Observe
+# CN Private Network
 
-Four physical Macs, one private LAN, one DNS server, one HTTPS nginx edge, and two small Python backends. The source of truth is `CN_Project_Doc.pdf`, read in full, especially §§6.1–6.3 and the Phase 1 deliverables in §9. This repository implements Phase 1 only.
+Four physical Macs run the private DNS, HTTPS edge and two Python backends. Phase 2 adds backup DNS, backend isolation, passive failover verification, and a standby HTTPS edge. Follow the [complete four-Mac setup and demonstration](docs/four_mac_setup.md) for both phases. The manual steps below are the Phase 1 reference.
+
+| Phase | What it covers | GitHub version |
+| --- | --- | --- |
+| Phase 1 | Private DNS, HTTPS, load balancing, HTTP caching and packet capture | [phase-1](https://github.com/hypnoastic/CN-Private-Network/tree/phase-1) |
+| Phase 2 | Backup DNS, backend firewall isolation, failover and standby edge cutover | [phase-2](https://github.com/hypnoastic/CN-Private-Network/tree/phase-2) |
+
+From the project network, open the HTTPS URL printed by the launcher to see both phases and the backend that served the page. For the default team settings it is `https://app.team1.test:8443/`.
 
 ## Quick start
 
-Clone the full repository on all four Macs, connect to the same private LAN, and run the guided setup:
+Copy the same updated project folder to all four Macs, connect them to the same private LAN, and run the guided setup. For a folder in Downloads:
 
 ```bash
-cd "$HOME/Downloads"
-git clone https://github.com/hypnoastic/CN-Private-Network.git
-cd CN-Private-Network
+cd "$HOME/Downloads/CN-Private-Network"
 bash setup.sh
 ```
 
 For an existing checkout, follow the [restart guide](docs/restart.md).
 
-Select your name (Yash, Ritesh, Parul, or Dhruv), then **1 — Full setup / start**. The launcher prompts for missing network settings, installs missing dependencies, starts this Mac's services in the background, generates/fetches the certificate, saves and sets DNS, installs trust, and runs the checks. Run it on all four Macs while they wait for each other. Mac 2 displays a certificate fingerprint to paste on Mac 1 and Mac 4; manual certificate-file transfer is unnecessary. Use option **2** to retry client setup once the other Macs are ready, **3** for status/logs, and **4** to stop and restore DNS. See [guided setup](docs/launcher.md).
+Select your name (Yash, Ritesh, Parul, or Dhruv), then **1** to start Phase 1. Use **2** to retry Phase 1 client setup, **3** for status and fingerprints, **4** to stop services and restore local settings, and **6** for the guided evidence and demonstration steps for both phases. [Launcher reference](docs/launcher.md)
 
 ### Your team assignment
 

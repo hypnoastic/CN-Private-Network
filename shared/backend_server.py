@@ -11,9 +11,12 @@ from env_loader import ROOT, load_env
 ETAG = '"cn-project-v1"'
 # Identical representation on A and B makes this ETag valid across round robin.
 CACHE_BODY = b'{"message":"Computer Networks Phase 1 cache demonstration","version":1}\n'
+HOME_TEMPLATE = (ROOT / "shared/project_home.html").read_bytes()
 
 
 def handler_for(backend):
+    homepage = HOME_TEMPLATE.replace(b"{{BACKEND}}", backend.encode())
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -26,8 +29,16 @@ def handler_for(backend):
         def respond(self, head=False):
             path = urlsplit(self.path).path
             code, headers = 200, {}
+            content_type = "application/json; charset=utf-8"
             if path == "/":
-                body = json.dumps({"backend": backend, "message": f"Backend {backend} is running"}).encode() + b"\n"
+                headers["Vary"] = "Accept"
+                accept = self.headers.get("Accept", "")
+                if any(value.partition(";")[0].strip().lower() == "text/html"
+                       for value in accept.split(",")):
+                    body = homepage
+                    content_type = "text/html; charset=utf-8"
+                else:
+                    body = json.dumps({"backend": backend, "message": f"Backend {backend} is running"}).encode() + b"\n"
             elif path == "/api/status":
                 body = json.dumps({"backend": backend, "status": "ok"}).encode() + b"\n"
             elif path == "/cache-demo":
@@ -41,7 +52,7 @@ def handler_for(backend):
                 body = b'{"error":"Not found"}\n'
             self.send_response(code)
             self.send_header("X-Backend", backend)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             # 304 has no body. Omit Content-Length there (HTTP semantics).
             if code != 304:
                 self.send_header("Content-Length", str(len(body)))
